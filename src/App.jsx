@@ -20,10 +20,16 @@ import {
   RulerIcon,
   CompassIcon,
   SaveIcon,
+  ShieldCheckIcon,
+  KeyIcon,
+  LogoutIcon,
 } from './components/Icons';
 import { parseDst, generateDstUint8 } from './utils/dstFormat';
 import { calculateFigureMetrics } from './utils/figureGeometry';
 import { parseStText, generateStText } from './utils/stFormat';
+import AdminLogin from './components/AdminLogin';
+import SecurityModal from './components/SecurityModal';
+import { checkAuthSession, logoutAdmin, getAuthConfig } from './utils/auth';
 
 // Componente para celda de coordenada editable
 const EditableCell = memo(function EditableCell({ value, isModified, code, label, onChange, onEnter, onEscape }) {
@@ -74,6 +80,19 @@ export default function App() {
   const [stitchLengthMm, setStitchLengthMm] = useState(2.5);
   const [stitchLengthInput, setStitchLengthInput] = useState('2.5');
 
+  // Control de sesión y seguridad de Administrador
+  const [isAuthenticated, setIsAuthenticated] = useState(() => checkAuthSession());
+  const [currentAdminUser, setCurrentAdminUser] = useState('admin');
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+
+  useEffect(() => {
+    getAuthConfig().then((cfg) => {
+      if (cfg && cfg.username) {
+        setCurrentAdminUser(cfg.username);
+      }
+    });
+  }, []);
+
   // Modo de Trazado: 16 (Recta), 32 (Curva Paso 1), 33 (Curva Paso 2)
   const [mode, setMode] = useState(16);
 
@@ -118,6 +137,13 @@ export default function App() {
       setToastMessage(null);
     }, 2400);
   }, []);
+
+  // Bloquear y cerrar sesión de Administrador
+  const handleLogout = useCallback(() => {
+    logoutAdmin();
+    setIsAuthenticated(false);
+    showToast('Sesión de Administrador bloqueada con seguridad');
+  }, [showToast]);
 
   // Conversión de plano a pantalla y viceversa
   const toScreen = useCallback((x, y) => ({
@@ -1319,6 +1345,22 @@ export default function App() {
     return codes.length > 0 ? codes[codes.length - 1] : 16;
   }, [pendingEdits, points]);
 
+  // Si no está autenticado, muestra la pantalla completa de login de Administrador
+  if (!isAuthenticated) {
+    return (
+      <AdminLogin
+        theme={theme}
+        onLoginSuccess={() => {
+          setIsAuthenticated(true);
+          getAuthConfig().then((cfg) => {
+            if (cfg?.username) setCurrentAdminUser(cfg.username);
+          });
+          showToast('Sesión de Administrador iniciada');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="app-container" data-theme={theme}>
       {/* Input oculto para subir archivos de coordenadas (.DST binario, .ST o bloc de notas .txt) */}
@@ -1411,7 +1453,29 @@ export default function App() {
             <span>Importar archivo</span>
           </button>
 
-          
+          {/* Insignia y Controles de Seguridad de Administrador */}
+          <div className="admin-status-badge" title={`Sesión activa: ${currentAdminUser}`}>
+            <ShieldCheckIcon size={14} />
+            <span className="admin-username">{currentAdminUser}</span>
+          </div>
+
+          <button
+            className="btn-glass-secondary"
+            onClick={() => setIsSecurityModalOpen(true)}
+            title="Seguridad y cambio de contraseña de administrador"
+          >
+            <KeyIcon />
+            <span>Seguridad</span>
+          </button>
+
+          <button
+            className="btn-glass-secondary btn-logout"
+            onClick={handleLogout}
+            title="Bloquear y salir del modo administrador"
+          >
+            <LogoutIcon />
+            <span>Bloquear</span>
+          </button>
         </div>
       </header>
 
@@ -1977,6 +2041,17 @@ export default function App() {
       </div>
       {/* Estado del documento: resume los puntos confirmados y la herramienta activa. */}
       <footer className="app-statusbar"><span><i className="status-dot" />{Object.keys(pendingEdits).length ? 'Cambios por aplicar' : 'Listo para diseñar'}</span><span>{points.length} puntos <span className="status-separator">/</span> {mode === 16 ? 'Recta' : mode === 32 ? 'Control de curva' : 'Final de curva'} <span className="status-separator">/</span> Unidades: mm</span></footer>
+
+      {/* Modal de Configuración y Cambio de Contraseña de Administrador */}
+      <SecurityModal
+        isOpen={isSecurityModalOpen}
+        onClose={() => setIsSecurityModalOpen(false)}
+        currentUsername={currentAdminUser}
+        onCredentialsUpdated={(newUser) => {
+          setCurrentAdminUser(newUser);
+          showToast('Credenciales de Administrador actualizadas');
+        }}
+      />
     </div>
   );
 }
